@@ -245,6 +245,10 @@ function M.detach(chat_id)
     pcall(vim.api.nvim_win_close, session.input_winid, true)
   end
 
+  if session.input_bufnr then
+    Input.clear_approval_autocmds(session.input_bufnr)
+  end
+
   -- A fresh buffer is created on each attach; delete the old one so hidden
   -- scratch buffers don't accumulate across hide/show cycles.
   if session.input_bufnr and vim.api.nvim_buf_is_valid(session.input_bufnr) then

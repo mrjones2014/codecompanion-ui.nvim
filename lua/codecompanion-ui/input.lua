@@ -71,6 +71,20 @@ function M.submit(session)
   end
 end
 
+---@param bufnr number
+---@return string
+local function approval_group_name(bufnr)
+  return 'codecompanion-ui_approval_' .. bufnr
+end
+
+---Remove the approval autocmds registered for an input buffer. Must be called
+---explicitly on detach: buffer events don't fire there because the ChatHidden
+---handler isn't nested.
+---@param bufnr number
+function M.clear_approval_autocmds(bufnr)
+  pcall(vim.api.nvim_del_augroup_by_name, approval_group_name(bufnr))
+end
+
 ---@param session CcuiSession
 function M.setup_keymaps(session)
   local input_buf = session.input_bufnr
@@ -191,14 +205,14 @@ function M.setup_keymaps(session)
   -- sets keymaps only on the chat buffer, so they're unreachable when the user
   -- is focused here. We forward each keypress to the chat buffer so the
   -- original closures fire as normal.
-  local approval_group = vim.api.nvim_create_augroup('codecompanion-ui_approval_' .. input_buf, { clear = true })
+  local approval_group = vim.api.nvim_create_augroup(approval_group_name(input_buf), { clear = true })
 
   vim.api.nvim_create_autocmd('User', {
     group = approval_group,
     pattern = 'CodeCompanionToolApprovalRequested',
     callback = function(args)
       local data = args.data or {}
-      if data.bufnr ~= session.chat_bufnr then
+      if data.bufnr ~= session.chat_bufnr or not vim.api.nvim_buf_is_valid(input_buf) then
         return
       end
 
@@ -265,8 +279,9 @@ function M.setup_keymaps(session)
     end,
   })
 
-  -- Clean up approval keymaps if buffer is deleted before approval finishes
-  vim.api.nvim_create_autocmd('BufDelete', {
+  -- Clean up approval keymaps and autocmds when the buffer goes away. The input
+  -- buffer is unlisted, so BufDelete never fires for it; BufWipeout does.
+  vim.api.nvim_create_autocmd('BufWipeout', {
     group = approval_group,
     buffer = input_buf,
     callback = function()
@@ -276,6 +291,7 @@ function M.setup_keymaps(session)
         end
         session.approval_keymaps = nil
       end
+      pcall(vim.api.nvim_del_augroup_by_id, approval_group)
     end,
   })
 end
